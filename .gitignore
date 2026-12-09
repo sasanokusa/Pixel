@@ -6,3 +6,18 @@ build/
 *.egg-info/
 .pytest_cache/
 .lake/
+
+# Large checkpoints, datasets, logs, and local artifacts
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.jsonl
+*.log
+*.npy
+*.npz
+bpe_32k.json
+data/
+runs/
+results/
+*.html

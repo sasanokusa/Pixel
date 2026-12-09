@@ -85,6 +85,22 @@ An 8-bit RGB pixel has (256^3=2^{24}) possible states. A sequence of (N) pixels 
 ## Research caveat
 RGB byte packing is exactly a reversible grouping of three UTF-8 bytes. It removes subword tokenization but does not reduce the underlying byte information. Learned color encoders and claims of improved expressivity require separate experiments and formal arguments.
 
+## Pixel-V3 Extensions (`pixel_lab/`)
+
+This fork extends upstream `Pixel` with **Pixel-V3** (`pixel_lab/`), keeping strict **RGB 3-byte pixel packing** while modernizing the byte-to-pixel encoder, backbone, and local autoregressive byte decoder:
+
+- **Architecture ([`pixel_lab/models.py`](pixel_lab/models.py))**:
+  - Byte-level local causal Transformer encoder (`byte_local_enc`) fusing UTF-8 bytes inside each 3-byte RGB pixel.
+  - Modernized GQA + RoPE + RMSNorm + ReLU² backbone (`PixelV2ForCausalLM` / `PixelV2Config`) with optional FP8 training (`torchao.float8`) and Muon + AdamW hybrid optimization.
+  - Autoregressive byte-stream local decoder (`byte_stream_local`) eliminating intra-pixel conditional independence errors on multi-byte UTF-8 text (e.g., 3-byte Japanese characters).
+- **72-Hour Resumable Training & Control Panel ([`pixel_lab/train_flagship.py`](pixel_lab/train_flagship.py), [`pixel_lab/control_panel.py`](pixel_lab/control_panel.py))**:
+  - One-click **Pause / Resume** GUI (`control_panel.py`) that atomically saves full model/optimizer/data-stream/cumulative-time state and releases 100% of GPU VRAM, with Windows console-popup suppression (`_no_console/sitecustomize.py`) and single-instance launch protection.
+  - Sequential RAM-prefetched shard streaming (`HDDPrefetchRGBStream`) and WSD learning-rate scheduling + annealing support.
+  - Verified on a single consumer **RTX 5060 Ti 16 GB** (`281.6M` dense parameters, EN/JA bilingual corpus): reached **`AVG 1.0917 BPB`** held-out validation loss during ongoing 72h pretraining.
+  - See [`pixel_lab/README_72H.md`](pixel_lab/README_72H.md) for data preparation, training, generation, and evaluation commands.
+
+> **Note:** Subsequent non-RGB tokenizer-free experiments (2-Stage Dynamic H-Net × Gated DeltaNet / Sparse MoE × MoD × JEPA) diverged completely from the RGB pixel paradigm and have been moved into a separate, independent repository (**ByteWeave**).
+
 ## License
 
 Pixel is distributed under the [MIT License](LICENSE).
