@@ -62,10 +62,30 @@ from pixel_lab.run_ablations import eval_bpb_pixel, load_val_chunks, measure_utf
 torch.set_float32_matmul_precision("high")
 
 
-def atomic_write_json(path: Path, obj: dict):
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+def atomic_replace_retry(src: Path, dst: Path, retries: int = 15, base_sleep: float = 0.02):
+    """Windows-safe os.replace with retry on transient PermissionError (WinError 5/32)."""
+    for attempt in range(retries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(min(0.25, base_sleep * (1.5 ** attempt)))
+
+
+def atomic_write_json(path: Path, obj: dict, ignore_errors: bool = False):
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
+        atomic_replace_retry(tmp, path)
+    except PermissionError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+        if not ignore_errors:
+            raise
 
 
 def read_control_command(ctrl_path: Path) -> str:
@@ -214,7 +234,7 @@ def save_hf_checkpoint(model: PixelV2ForCausalLM, save_dir: Path, meta: dict):
     model.config.save_pretrained(save_dir)
     tmp_st = save_dir / "model.safetensors.tmp"
     save_file(sd, str(tmp_st))
-    os.replace(tmp_st, save_dir / "model.safetensors")
+    atomic_replace_retry(tmp_st, save_dir / "model.safetensors")
     atomic_write_json(save_dir / "training_meta.json", meta)
 
 
@@ -237,7 +257,7 @@ def save_resume_state(
     }
     tmp = path.with_suffix(".pt.tmp")
     torch.save(payload, tmp)
-    os.replace(tmp, path)
+    atomic_replace_retry(tmp, path)
 
 
 def apply_fp8_backbone(model: PixelV2ForCausalLM, fp8_local: bool = False):
@@ -571,7 +591,7 @@ def main():
             "updated_at": datetime.now().isoformat(),
             **kw,
         }
-        atomic_write_json(status_path, payload)
+        atomic_write_json(status_path, payload, ignore_errors=(state_str == "running"))
 
     update_status("running")
     stop_reason = "completed"
